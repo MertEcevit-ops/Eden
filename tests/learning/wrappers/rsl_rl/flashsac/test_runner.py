@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-import sys
+import builtins
 
 import pytest
 import torch
@@ -12,6 +12,7 @@ from eden.learning.wrappers.rsl_rl.flashsac import (
     RslRlFlashSacCriticOptions,
     RslRlFlashSacRunnerOptions,
 )
+from eden.learning.wrappers.rsl_rl.flashsac import runner as flashsac_runner
 from eden.learning.wrappers.rsl_rl.flashsac.runner import _import_runner
 from eden.tasks import TASK_REGISTRY
 from eden.utils.distribution import pip_install_extra, uv_sync_extra
@@ -20,6 +21,15 @@ from tests.envs.wrappers.conftest import ending, gym_pendulum_config
 
 # rsl-rl-flashsac is not on PyPI, so the `flashsac` extra does not bring it: these skip unless the group is synced.
 NEEDS_FLASHSAC = f"rsl_rl_flashsac is not installed: {uv_sync_extra('flashsac')}"
+
+
+def _require_flashsac() -> None:
+    pytest.importorskip("rsl_rl_flashsac", reason=NEEDS_FLASHSAC)
+    from eden.envs.wrappers.rsl_rl_compat import runner_expects_stats
+
+    if runner_expects_stats():
+        pytest.skip("rsl_rl_flashsac requires rsl-rl-lib >= 5.4.2, < 6.0 (incompatible with rsl-rl-lib 6.x)")
+
 
 pytestmark = [pytest.mark.requires_genesis]
 
@@ -86,7 +96,7 @@ def test_an_env_that_failed_on_the_step_it_timed_out_is_stored_as_terminated_not
     observation, so an env the wrapper also reported as timed out would have its failure valued as if the episode
     went on. Env 0 fails and both time out: only env 1 is truncated.
     """
-    pytest.importorskip("rsl_rl_flashsac", reason=NEEDS_FLASHSAC)
+    _require_flashsac()
     from eden.learning.wrappers.rsl_rl.flashsac.runner import FlashSacVecEnvWrapper, make_flashsac_runner
 
     config = gym_pendulum_config(pendulum_file, num_envs=2)
@@ -124,7 +134,7 @@ def test_actions_are_bounded_to_the_unit_box_by_default(env):
 
 
 def test_the_off_policy_runner_fills_its_buffer_and_updates(env, tmp_path):
-    pytest.importorskip("rsl_rl_flashsac", reason=NEEDS_FLASHSAC)
+    _require_flashsac()
     from eden.learning.wrappers.rsl_rl.flashsac.runner import make_flashsac_runner
 
     runner = make_flashsac_runner(env, log_dir=str(tmp_path))
@@ -151,7 +161,7 @@ def test_inference_loads_a_flashsac_checkpoint_into_a_runner_without_the_trainin
     """``eden inference`` builds the off-policy runner for a FlashSAC config (not rsl_rl's on-policy one) and loads
     the checkpoint strictly, with a replay buffer of one row per env instead of ``replay_buffer_size``.
     """
-    pytest.importorskip("rsl_rl_flashsac", reason=NEEDS_FLASHSAC)
+    _require_flashsac()
     from eden.learning.wrappers.rsl_rl.flashsac.runner import FlashSacVecEnvWrapper, make_flashsac_runner
     from eden.utils.cli.tasks import _rsl_rl_env_and_runner
 
@@ -174,7 +184,7 @@ def test_the_flashsac_runner_keeps_the_newest_checkpoints_and_writes_progress(tm
     """The features Eden adds to every rsl_rl runner reach FlashSAC's: ``keep_last_checkpoints`` (a 500M-step run
     saving every 5,000 iterations would otherwise keep all 24 checkpoints, 598 MB each) and ``progress.json``.
     """
-    pytest.importorskip("rsl_rl_flashsac", reason=NEEDS_FLASHSAC)
+    _require_flashsac()
     import json
 
     from eden.learning.wrappers.rsl_rl.flashsac.runner import make_flashsac_runner
@@ -241,9 +251,51 @@ def test_inference_runs_a_config_whose_motions_were_mined(mining_library):
 
 def test_a_missing_backend_names_both_install_commands(monkeypatch):
     """rsl-rl-flashsac is not on PyPI, so `pip install 'eden-world[flashsac]'` alone does not bring it."""
-    for module in ("rsl_rl_flashsac", "rsl_rl_flashsac.runners"):  # an earlier test may have imported both
-        monkeypatch.setitem(sys.modules, module, None)
+    _fail_runner_import(monkeypatch, "6.1.0", ModuleNotFoundError(name="rsl_rl_flashsac"))
     with pytest.raises(ImportError) as info:
         _import_runner()
-    assert pip_install_extra("flashsac") in str(info.value)
-    assert uv_sync_extra("flashsac") in str(info.value)
+    message = str(info.value)
+    assert f'{pip_install_extra("flashsac")} "rsl-rl-lib>=5.4.2,<6"' in message
+    assert uv_sync_extra("flashsac") in message
+    assert 'uv run --no-sync --with "rsl-rl-lib>=5.4.2,<6" eden train' in message
+
+
+def _fail_runner_import(monkeypatch, version, error):
+    real_import = builtins.__import__
+
+    def fake_import(name, *args, **kwargs):
+        if name == "rsl_rl_flashsac.runners":
+            raise error
+        return real_import(name, *args, **kwargs)
+
+    monkeypatch.setattr(flashsac_runner, "installed_version", lambda name: version)
+    monkeypatch.setattr(builtins, "__import__", fake_import)
+
+
+@pytest.mark.parametrize("version", ["5.4.1", "6.0.0", "6.1.0"])
+def test_an_incompatible_rsl_rl_import_names_the_installed_version_and_fix(monkeypatch, version):
+    error = ImportError("cannot import name 'check_nan' from 'rsl_rl.utils'")
+    _fail_runner_import(monkeypatch, version, error)
+    with pytest.raises(ImportError, match="rsl_rl_flashsac is installed.*check_nan") as info:
+        _import_runner()
+    assert info.value.__cause__ is error
+    assert f"Installed rsl-rl-lib is {version}" in str(info.value)
+    assert 'pip install "rsl-rl-lib>=5.4.2,<6"' in str(info.value)
+
+
+@pytest.mark.parametrize("version", ["5.4.2", "5.5.2", None, "unknown"])
+def test_an_unrelated_import_error_is_preserved_without_version_advice(monkeypatch, version):
+    error = ImportError("cannot import name 'OffPolicyRunner'")
+    _fail_runner_import(monkeypatch, version, error)
+    with pytest.raises(ImportError) as info:
+        _import_runner()
+    assert info.value is error
+
+
+@pytest.mark.parametrize("name", ["rsl_rl_flashsac.runners", "wandb"])
+def test_a_missing_submodule_or_dependency_is_not_a_missing_backend(monkeypatch, name):
+    error = ModuleNotFoundError(name=name)
+    _fail_runner_import(monkeypatch, "6.1.0", error)
+    with pytest.raises(ModuleNotFoundError) as info:
+        _import_runner()
+    assert info.value is error

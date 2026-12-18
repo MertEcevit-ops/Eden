@@ -451,32 +451,36 @@ def test_resume_and_checkpoint_are_mutually_exclusive():
 
 
 def test_export_writes_the_graph_and_its_spec_beside_the_checkpoint(trained_reacher, monkeypatch, restore_run_globals):
+    pytest.importorskip("onnx", exc_type=ImportError)
+    pytest.importorskip("onnxruntime", exc_type=ImportError)
     cwd, log_dir, _, _ = trained_reacher
     monkeypatch.chdir(cwd)
     checkpoint = sorted(log_dir.glob("model_*.pt"))[-1]
 
-    tasks.export_task(["--task", "reacher", "--cpu", "--checkpoint", str(checkpoint), "--format", "jit"])
+    tasks.export_task(["--task", "reacher", "--cpu", "--checkpoint", str(checkpoint)])
 
     out = log_dir / "exported" / checkpoint.stem
-    assert sorted(path.name for path in out.iterdir()) == ["policy.pt", "policy_spec.json"]
+    assert sorted(path.name for path in out.iterdir()) == ["policy.onnx", "policy_spec.json"]
     spec = json.loads((out / "policy_spec.json").read_text())
-    assert (spec["provenance"]["task"], list(spec["model"])) == ("reacher", ["jit"])
+    assert (spec["provenance"]["task"], list(spec["model"])) == ("reacher", ["onnx"])
     assert spec["actions"]["terms"][0]["dofs_name"] == [f"joint{i}" for i in range(1, 7)]
 
 
-def test_export_refuses_an_unknown_format_before_building_anything(tmp_path, capsys):
+@pytest.mark.parametrize("fmt", ["jit", "tflite"])
+def test_export_refuses_an_unknown_format_before_building_anything(tmp_path, capsys, fmt):
     checkpoint = tmp_path / "model_0.pt"
     checkpoint.touch()
 
     with pytest.raises(SystemExit):
-        tasks.export_task(["--task", "reacher", "--cpu", "--checkpoint", str(checkpoint), "--format", "onnx,tflite"])
+        tasks.export_task(["--task", "reacher", "--cpu", "--checkpoint", str(checkpoint), "--format", f"onnx,{fmt}"])
 
-    assert "--format 'onnx,tflite' names ['tflite']; choose from onnx, jit" in capsys.readouterr().err
+    assert f"--format 'onnx,{fmt}' names ['{fmt}']; choose from onnx" in capsys.readouterr().err
 
 
 def test_export_names_a_missing_onnxruntime_before_building_anything(tmp_path, capsys, monkeypatch):
     checkpoint = tmp_path / "model_0.pt"
     checkpoint.touch()  # never loaded: the check comes first
+    monkeypatch.setitem(sys.modules, "onnx", object())
     monkeypatch.setitem(sys.modules, "onnxruntime", None)
 
     with pytest.raises(SystemExit):

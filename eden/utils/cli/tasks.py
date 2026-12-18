@@ -803,13 +803,13 @@ def inference_task(extra_args: list[str]) -> None:
 
 
 def export_task(extra_args: list[str]) -> None:
-    """``eden export --task <name> --checkpoint <path> [--format onnx,jit] [--out DIR]``.
+    """``eden export --task <name> --checkpoint <path> [--format onnx] [--out DIR]``.
 
-    Writes the checkpoint's policy as a graph a runtime outside Eden can load (ONNX, TorchScript) and a
+    Writes the checkpoint's policy as an ONNX graph a runtime outside Eden can load and a
     ``policy_spec.json`` describing its observations, actions and control rate (:mod:`eden.learning.export`).
     The env is built from the checkpoint's own ``config.json``, as ``eden inference`` builds it, with one env in
     eval mode and without the event terms that would randomize what the spec records as nominal: the spec is read
-    off it, and every graph is checked against the policy on its observations.
+    off it, and the graph is checked against the policy on its observations.
     """
     from eden.learning.export import (
         EXPORT_FORMATS,
@@ -820,14 +820,15 @@ def export_task(extra_args: list[str]) -> None:
     from eden.tasks.parser import get_task_argparser, get_task_config_from_args
 
     parser = get_task_argparser(
-        description="Export a trained checkpoint's policy (ONNX / TorchScript) and its policy_spec.json "
-        "for a runtime outside Eden.",
+        description="Export a trained checkpoint's policy as ONNX and its policy_spec.json for a runtime outside Eden.",
         argv=extra_args,
     )
     parser.add_argument(
         "--format",
         default=",".join(EXPORT_FORMATS),
-        help=f"Comma-separated formats to write, from {', '.join(EXPORT_FORMATS)} (default: all of them).",
+        help=(
+            f"Comma-separated formats to write, from {', '.join(EXPORT_FORMATS)} (default: {','.join(EXPORT_FORMATS)})."
+        ),
     )
     parser.add_argument(
         "--out",

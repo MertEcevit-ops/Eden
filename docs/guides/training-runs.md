@@ -395,7 +395,8 @@ The algorithms that ship with Eden (API reference: [eden.learning](../api/learni
 | `SuperMimicRunnerOptions` | `eden.learning.wrappers.rsl_rl.supermimic` | `runner_options` (policy learning through a learned, differentiable world model) | `supermimic` |
 
 FlashSAC's backend is not on PyPI; in a checkout install it with
-`uv sync --inexact --extra flashsac --group flashsac-git`. The ConTrack runner needs its rsl_rl fork, which the
+`uv sync --inexact --extra flashsac --group flashsac-git`. Run FlashSAC commands with
+`uv run --no-sync --with "rsl-rl-lib>=5.4.2,<6" eden ...`. The ConTrack runner needs its rsl_rl fork, which the
 `eden.learning.wrappers.rsl_rl_contrack` module docstring names.
 
 ### What the runner checks and calls
@@ -516,5 +517,5 @@ Two behaviors have cost real debugging time in ports because they look like bugs
 - [Task Configuration](task-config.md): where `runner_options` sits in a task config
 - [Using Eden with Another RL Library](rl-libraries.md): gymnasium, stable-baselines3, skrl, CleanRL
 - [Multi-GPU Training](ddp.md): `torchrun` and SLURM
-- [Exporting a Policy](policy-export.md): ONNX / TorchScript for your own runtime
+- [Exporting a Policy](policy-export.md): ONNX for your own runtime
 - [Deployment](deployment.md): running a checkpoint on a robot, and MuJoCo sim-to-sim

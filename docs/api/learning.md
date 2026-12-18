@@ -8,7 +8,7 @@ themselves are on the [learning options page](options/learning.md).
 
 ## Policy export
 
-`eden export` writes `policy.onnx`, `policy.pt` (TorchScript) and `policy_spec.json` for a runtime outside Eden.
+`eden export` writes `policy.onnx` and `policy_spec.json` for a runtime outside Eden.
 See the [policy export guide](../guides/policy-export.md).
 
 ::: eden.learning.export
@@ -102,7 +102,8 @@ configures) next to the implementation.
 ### FlashSAC
 
 Off-policy SAC from the external `rsl-rl-flashsac` package, which is not on PyPI: install it with
-`uv sync --inexact --extra flashsac --group flashsac-git` in a checkout.
+`uv sync --inexact --extra flashsac --group flashsac-git` in a checkout. Prefix FlashSAC commands with
+`uv run --no-sync --with "rsl-rl-lib>=5.4.2,<6"`.
 
 ::: eden.learning.wrappers.rsl_rl.flashsac.options
     options:
