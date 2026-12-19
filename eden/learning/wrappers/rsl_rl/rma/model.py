@@ -170,10 +170,6 @@ class RmaActorModel(MLPModel):
     def get_latent(self, obs, masks=None, hidden_state=None) -> torch.Tensor:
         return self.get_flat_obs(obs)
 
-    def as_jit(self) -> nn.Module:
-        """A TorchScript-compatible deployment policy over the flat observation."""
-        return _ExportedRmaActor(self)
-
     def as_onnx(self) -> nn.Module:
         """An ONNX-exportable deployment policy over the flat observation."""
         return _ExportedRmaActor(self)
@@ -199,7 +195,6 @@ class _ExportedRmaActor(nn.Module):
         x = torch.cat([x[:, : self.pe_start], estimate, x[:, self.pe_end :]], dim=-1)
         return self.net(x, True)
 
-    @torch.jit.export
     def reset(self) -> None:
         pass
 
