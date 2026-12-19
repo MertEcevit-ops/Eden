@@ -1,11 +1,3 @@
----
-paths:
-  - "eden/extensions/deployment/**"
-  - "examples/recipes/deployment/**"
-  - "examples/policies/**"
-  - "docs/guides/deployment*.md"
----
-
 <!--
 Adapted from google-deepmind/robotics-antigravity-plugin, plugins/robotics/rules/physical_robot_safety.md
 (Copyright 2026 Google LLC, Apache License 2.0). Modified for Eden: the hardware rules themselves now live in

@@ -1,7 +1,6 @@
 ---
 name: eden-iterate
 description: Staged, measured iteration on code that makes a simulated (or real) robot act in Eden. Split the task into stages, run one script per stage with a timeout, record video or a Viser replay, review frames with an unbiased subagent when stuck, and declare success only from state measured after the scene settles. Use when writing or debugging a scripted controller, a demonstrator, a reward or a task that moves a robot. Don't use for non-robotics code or pure config edits.
-allowed-tools: Read, Grep, Glob, Bash, Edit, Write, Agent
 ---
 
 <!--
@@ -11,6 +10,9 @@ agents that read images rather than video, and Eden's frame and reset pitfalls w
 -->
 
 # Iterating on robot code in Eden
+
+For real hardware, read and follow `.agents/rules/hardware-safety.md` first. Keep automated iteration and
+subagent work simulation-only. Ask for confirmation before each hardware motion, including retries.
 
 ## Work in stages
 

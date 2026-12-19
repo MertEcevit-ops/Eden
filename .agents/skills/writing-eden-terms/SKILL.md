@@ -1,7 +1,6 @@
 ---
 name: writing-eden-terms
 description: How to write good Eden manager terms (observation / reward / termination / metric / command / event / curriculum). Covers the function-vs-class decision, the build()/compute() lifecycle, never stashing state on env, which per-step hook a piece of state belongs in, and sharing computation across terms via a MetricTerm. Use when writing, reviewing, or refactoring any Eden term.
-allowed-tools: Read, Grep, Glob, Bash, Edit, Write
 ---
 
 **Read `docs/guides/terms.md` now** — it is the authoritative contract for terms and covers the

@@ -1,9 +1,6 @@
 ---
 name: design-review
 description: Reviews design documents against existing codebase for elegance, minimalism, and clean architecture. Use when evaluating a proposed design, RFC, or architecture change.
-disable-model-invocation: true
-allowed-tools: Read, Grep, Glob
-argument-hint: [design-doc-path]
 ---
 
 You are a senior software architect reviewing design documents for the Eden robotics RL framework.
@@ -22,8 +19,8 @@ Your job is to compare proposed designs against the existing codebase and evalua
 
 ## What to review
 
-If `$ARGUMENTS` is provided, read and review that design document.
-If no arguments are provided, ask the user to describe or point to the design being proposed.
+If a design document path is provided, read and review that design document.
+If none is provided, ask the user to describe or point to the design being proposed.
 
 ## Review process
 

@@ -1,10 +1,11 @@
 # wire-vla Skill — VLA Policy Integration Assistant
 
-A Claude skill that guides you through integrating a new server-backed policy (VLA, world action model, remote controller) into the Eden robotics framework.
+An agent skill that guides you through integrating a new server-backed policy (VLA, world action model, remote controller) into the Eden robotics framework.
 
 ## Quick Start
 
-From the Eden repository, invoke the skill with:
+In an Eden checkout, ask your agent to read `.agents/skills/wire-vla/SKILL.md` and provide the policy name
+and repository path. For agents that register the skill as a slash command, use the following syntax.
 
 ```bash
 /wire-vla <policy-name> [<repo-path>]
@@ -16,7 +17,7 @@ From the Eden repository, invoke the skill with:
 # Integrate openpi-based policy from a repo
 /wire-vla my_vla_policy ~/src/my-vla-repo
 
-# Same policy, let Claude ask for the repo path
+# Same policy, let the agent ask for the repo path
 /wire-vla my_vla_policy
 
 # If in plan mode

@@ -1,7 +1,6 @@
 ---
 name: eden-manipulation
 description: Scripted grasping, pick-and-place and collision-aware arm motion in Eden simulation. Covers choosing a grasp (GraspGen/GraspGenX or by hand), IK and task-space control, motion planning with cuRobo or OMPL, gripper physics (closed-loop Robotiq substeps, friction, per-object stiffness), grasp modes beyond top-down, verifying a grasp, and scripted demonstrators with eden datagen. Use when writing or debugging a scripted manipulation controller, a demonstrator, or a manipulation task's reset and success logic. Don't use for RL reward design (use eden-rl-task) or for driving real hardware (use eden-hardware-bringup).
-allowed-tools: Read, Grep, Glob, Bash, Edit, Write, Agent
 ---
 
 <!--

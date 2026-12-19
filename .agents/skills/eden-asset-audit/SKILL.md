@@ -1,7 +1,6 @@
 ---
 name: eden-asset-audit
 description: Audit and fix a robot or object asset (URDF, MJCF, USD, mesh, an Eden entity preset, or a task's scene entity) for Genesis physics problems with `eden audit`, then fix what it finds in the asset or the entity options. Covers missing collision, massless or very light links, bad mass ratios, the armature 0.1 fill, empty joint ranges, self-contact and dropped collision pairs, objects that sink or jitter, and arms that drift under their gains. Use when importing a new asset, adding a robot preset, or when an entity explodes, sinks, jitters or sags in simulation. Don't use for MuJoCo-only MJCF authoring with no Eden entity in view.
-allowed-tools: Read, Grep, Glob, Bash, Edit, Write
 ---
 
 # Auditing an asset with `eden audit`

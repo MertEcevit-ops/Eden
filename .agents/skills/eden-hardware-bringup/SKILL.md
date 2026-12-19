@@ -1,12 +1,11 @@
 ---
 name: eden-hardware-bringup
 description: Bring up a real robot that Eden deploys to (Unitree G1, Go2, Go1, LimX Oli, Franka Panda / FR3, RoboTera XHand, Wuji Hand) and run a first policy on it. Covers the SDK install, connecting, the state-check recipe, the MuJoCo rehearsal, commissioning gains and the operator sequence. Use when setting up, checking, or first running a physical robot with eden deploy. Don't use for simulation-only work or for robots Eden has no deployment backend for.
-allowed-tools: Read, Grep, Glob, Bash, Edit, Write
 ---
 
 # Hardware bring-up with `eden deploy`
 
-Follow `.claude/rules/hardware-safety.md` throughout. Ask the user before every command that moves hardware, and
+Follow `.agents/rules/hardware-safety.md` throughout. Ask the user before every command that moves hardware, and
 never run one in the background.
 
 ## 0. Is the robot supported?

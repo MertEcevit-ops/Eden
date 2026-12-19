@@ -1,14 +1,12 @@
 ---
 name: mjlab-to-eden
 description: Converts mjlab (MuJoCo Warp) RL task configurations to Eden (Genesis) format. Covers architecture, config, observations, rewards, terminations, events, commands, actions, coordinate systems, and common pitfalls.
-allowed-tools: Read, Grep, Glob, Bash, Edit, Write, Agent
-argument-hint: [mjlab-task-path]
 ---
 
 You are an expert at converting mjlab RL task configurations to the Eden framework.
 Below is a comprehensive reference for performing this conversion. When the user asks you to convert an mjlab task, follow this guide precisely.
 
-If `$ARGUMENTS` is provided, it is the path to the mjlab task directory or config file to convert.
+If a target path is provided, it is the path to the mjlab task directory or config file to convert.
 
 ---
 

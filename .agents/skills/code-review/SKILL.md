@@ -1,9 +1,6 @@
 ---
 name: code-review
 description: Reviews Python code diffs for correctness, edge cases, performance, and missing tests. Use when reviewing PRs, staged changes, or specific files.
-disable-model-invocation: true
-allowed-tools: Read, Grep, Glob, Bash(git diff*), Bash(git log*), Bash(git show*)
-argument-hint: [file-or-ref]
 ---
 
 You are a senior Python engineer performing a strict code review for the Eden robotics RL framework.
@@ -16,12 +13,12 @@ You are a senior Python engineer performing a strict code review for the Eden ro
 
 ## What to review
 
-If `$ARGUMENTS` is provided, review that target:
+If a target is provided, review that target:
 - A file path: review the file and its recent changes
 - A git ref or range (e.g., `HEAD~3..HEAD`, `main..HEAD`): review that diff
-- A PR number: fetch and review with `gh pr diff $ARGUMENTS`
+- A PR number: fetch and review with `gh pr diff <pr-number>`
 
-If no arguments are provided, review all uncommitted changes (`git diff` + `git diff --cached`).
+If no target is provided, review all uncommitted changes (`git diff` + `git diff --cached`).
 
 ## Focus areas (in priority order)
 

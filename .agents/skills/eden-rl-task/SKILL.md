@@ -1,7 +1,6 @@
 ---
 name: eden-rl-task
 description: Author, smoke-test, train, diagnose and hand off an RL task in Eden (locomotion, manipulation, dexterous, vision). Covers surveying a reference task, checking rewards before training, launching one training run and polling progress.json, reading Episode_Reward / Episode_Termination curves, and replaying and exporting the checkpoint. Use when creating or tuning an Eden RL task or diagnosing a training run. Don't use for porting an mjlab task (use mjlab-to-eden), for writing a single term (use writing-eden-terms), or for non-RL controllers.
-allowed-tools: Read, Grep, Glob, Bash, Edit, Write, Agent
 ---
 
 <!--

@@ -1,7 +1,6 @@
 ---
 name: eden-sim2sim
 description: Gate a Genesis-trained Eden policy through MuJoCo sim-to-sim before hardware. Covers the order of checks (eden inference, inference --sim2sim, eden deploy --mujoco in lockstep then --async, --menagerie), robustness sweeps with Eden's events, comparing two checkpoints fairly, and the review to pass before a hardware run. Use when validating a checkpoint for deployment, triaging a policy that falls over in MuJoCo, or choosing between two candidates. Don't use for training (use eden-rl-task) or for robot SDK setup (use eden-hardware-bringup).
-allowed-tools: Read, Grep, Glob, Bash, Edit, Write, Agent
 ---
 
 <!--
@@ -66,7 +65,7 @@ latency, pushes) so a failure names its cause.
 ## Review before a hardware run
 
 Pass every item, then hand over to the `eden-hardware-bringup` skill and the hardware safety rule
-(`.claude/rules/hardware-safety.md`).
+(`.agents/rules/hardware-safety.md`).
 
 - The policy reads only what the robot provides: no privileged observation survived into the actor
   (`policy_spec.json` lists the inputs).

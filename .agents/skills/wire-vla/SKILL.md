@@ -1,8 +1,6 @@
 ---
 name: wire-vla
 description: Wire a new server-backed policy (VLA, world action model, remote controller) into Eden as a ClientMixin client. Analyzes the policy repo, selects the transport key, setups and adapters, and generates all required integration files.
-allowed-tools: Read, Grep, Glob, Bash, Edit, Write, Agent
-argument-hint: <policy-name> [<repo-path>]
 ---
 
 You are an expert at wiring server-backed policies — VLAs, world action models (cosmos3), remote RL controllers, diffusion policies — into the Eden robotics simulation framework. Every such policy is a `ClientMixin` client (`eden/extensions/policies/client.py`, wire plumbing in `eden/utils/policy_client/`, guide: `docs/guides/remote-policies.md`) that picks a **transport key**, packs observations, and decodes action rows. You know the six existing clients (pi, gr00t, galaxeavla, cosmos3, octo, molmoact2) and can rapidly assess a new policy repo to determine the correct transport, serializer, observation schema, action space, and adapters.
@@ -11,7 +9,7 @@ You are an expert at wiring server-backed policies — VLAs, world action models
 
 # Wire-VLA Skill — Complete Integration Guide
 
-If `$ARGUMENTS` is provided, parse it as: `<policy-name> [<repo-path>]`. If no repo path is given, ask the user for it.
+If arguments are provided, parse them as: `<policy-name> [<repo-path>]`. If no repo path is given, ask the user for it.
 
 Follow the workflow below **in order**. Do not skip steps. Fill in the fact sheet completely before generating any code.
 
@@ -19,8 +17,8 @@ Follow the workflow below **in order**. Do not skip steps. Fill in the fact shee
 
 ## Step 1: Parse Arguments and Determine Paths
 
-1. Extract `policy_name` as the first token of `$ARGUMENTS` (convert to snake_case if needed).
-2. Extract `repo_path` as the second token if provided, otherwise ask the user for the path.
+1. Extract `policy_name` as the first argument (convert to snake_case if needed).
+2. Extract `repo_path` as the second argument if provided, otherwise ask the user for the path.
 3. Set the target directory to: `eden/extensions/policies/<policy_name>/`
 4. Confirm the paths with the user before proceeding.
 
