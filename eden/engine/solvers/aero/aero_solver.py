@@ -5,6 +5,7 @@ MAC grid imposes free slip on shells and sampled native links. Split mode correc
 velocities after the predictor. Strong mode iterates on the same backward Euler stage.
 """
 
+from collections import deque
 from collections.abc import Callable
 from typing import TYPE_CHECKING, Any, NoReturn
 
@@ -21,6 +22,27 @@ if TYPE_CHECKING:
     from eden.engine.solvers.aero.rigid import PreparedBodies, RigidBoundaries
 
 require_members(__name__, {RigidSolver: ("refresh_forward_kinematics",)})
+
+
+def _mix_load(
+    history: deque[tuple[torch.Tensor, torch.Tensor]], load: torch.Tensor, delta: torch.Tensor
+) -> torch.Tensor:
+    """Damped Anderson mixing of interface impulses, independently per environment."""
+    trial = load + 0.7 * delta
+    if history:
+        # Minimize the norm of the affine combination of residuals relative
+        # to the current iterate. Regularize nearly dependent histories.
+        diffs = torch.stack([(d - delta).flatten(1) for d, _ in history], dim=1)
+        gram = diffs @ diffs.mT
+        scale = gram.diagonal(dim1=1, dim2=2).amax(1).clamp_min(torch.finfo(load.dtype).eps ** 2)
+        gram.diagonal(dim1=1, dim2=2).add_(1e-5 * scale[:, None])
+        coeff, _ = torch.linalg.solve_ex(gram, diffs @ delta.flatten(1).unsqueeze(2))
+        past = torch.stack([(t - trial).flatten(1) for _, t in history], dim=1)
+        mixed = trial - (past.mT @ coeff).view_as(trial)
+    else:
+        mixed = trial
+    history.append((delta, trial))
+    return mixed
 
 
 class AeroSolver:
@@ -43,8 +65,9 @@ class AeroSolver:
             a, b, c = vertices[faces].transpose(1, 0, 2)
             areas = np.linalg.norm(np.cross(b - a, c - a), axis=1) / 2
             mass = np.zeros(len(vertices))
+            triangle_mass = areas * shell.shell_density
             for corner in faces.T:
-                np.add.at(mass, corner, areas * shell.material.areal_density / 3)
+                np.add.at(mass, corner, triangle_mass / 3)
             if not np.all(mass > 0):
                 raise ValueError("AERO needs nondegenerate shells with positive vertex masses.")
             masses.append(mass)
@@ -188,7 +211,7 @@ class AeroSolver:
         fixed: torch.Tensor,
         solve_shell: Callable[[torch.Tensor, torch.Tensor], tuple[torch.Tensor, torch.Tensor]],
     ) -> None:
-        """Partitioned implicit solve with per-environment Aitken relaxation.
+        """Partitioned implicit solve with per-environment Aitken or Anderson mixing.
 
         At trial load L, Mochi returns v(L). Approximate its response to the
         next load J by v(L) + W (J - L). This gives the same interface system
@@ -212,6 +235,7 @@ class AeroSolver:
         load = self.impulse * free_vec
         sweeps = torch.zeros_like(self.sweeps)
         omega = torch.full_like(self.residual, 0.7)
+        history: deque[tuple[torch.Tensor, torch.Tensor]] = deque(maxlen=options.anderson_depth)
         previous: torch.Tensor | None = None
         n = load.size(1)
         for k in range(options.coupling_iterations):
@@ -253,6 +277,10 @@ class AeroSolver:
                 self.sweeps.copy_(sweeps)
                 self.residual.copy_(error)
                 return
+            if options.anderson_depth:
+                mixed = _mix_load(history, load, delta)
+                load = torch.where((sweeps == 0)[:, None, None], mixed, load)
+                continue
             if previous is not None:
                 change = delta - previous
                 denom = change.square().sum((1, 2))

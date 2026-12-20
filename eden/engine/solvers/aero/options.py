@@ -62,7 +62,12 @@ class AeroOptions(BaseModel):
     wind: Vector = (0.0, 0.0, 0.0)
     density: PositiveFloat = 1.2
     viscosity: float = Field(default=1.5e-5, ge=0.0, description="Kinematic viscosity in m²/s")
+    interface_kernel: Literal["linear", "peskin3"] = "linear"
+    """Interpolation and spreading kernel for immersed surfaces, in grid cells."""
     coupling: Literal["split", "strong"] = "split"
+    anderson_depth: int = Field(
+        default=0, ge=0, le=16, description="Strong coupling load history. Zero selects Aitken relaxation."
+    )
     coupling_iterations: PositiveInt = 32
     coupling_tolerance: PositiveFloat = 1e-4
     iterations: PositiveInt = 24
@@ -79,6 +84,11 @@ class AeroOptions(BaseModel):
 
     @model_validator(mode="after")
     def check_boundaries(self):
+        if self.anderson_depth and self.coupling != "strong":
+            raise ValueError(
+                f"Anderson mixing (`anderson_depth={self.anderson_depth}`) requires strong coupling "
+                f"(`coupling='strong'`, got {self.coupling!r})."
+            )
         if self.boundaries is None:
             if any(self.inlet_velocity):
                 raise ValueError(

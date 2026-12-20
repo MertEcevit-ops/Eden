@@ -25,11 +25,12 @@ def scene_for(options):
     )
 
 
-def sheet_scene(budget=32):
+def sheet_scene(budget=32, depth=0, layered=False):
     scene = scene_for(
         AeroOptions(
             coupling="strong",
             coupling_iterations=budget,
+            anderson_depth=depth,
             resolution=(12, 12, 12),
             spacing=0.025,
             origin=(-0.15, -0.15, -0.15),
@@ -41,12 +42,22 @@ def sheet_scene(budget=32):
         gs.morphs.Mesh(file=grid_sheet_file((0.1, 0.1), (4, 4))),
         material=Shell(E=2e5, rho=80, thickness=0.001, penalty_coefficient=1e6, collider_type="none"),
     )
+    if layered:
+        density = sheet.shell_density
+        np.testing.assert_allclose(density, 0.08)
+        for invalid in (density[:-1], density * 0, density * np.nan):
+            with pytest.raises(ValueError, match="positive"):
+                sheet.set_shell_density(invalid)
+        density[sheet.init_positions[sheet.elems, 0].mean(1) > 0] *= 2
+        sheet.set_shell_density(density)
+        density[:] = 0
     scene.build(n_envs=2)
     return scene, sheet
 
 
-def test_strong_checkpoint_and_pins():
-    scene, sheet = sheet_scene()
+@pytest.mark.parametrize("depth", [0, 8])
+def test_strong_checkpoint_and_pins(depth):
+    scene, sheet = sheet_scene(depth=depth)
     try:
         aero = scene.mochi_solver.aero
         u = aero.grid.velocity
@@ -196,8 +207,9 @@ def test_strong_config_and_build_validation():
         scene.destroy()
 
 
-def test_aitken_ignores_pinned_reactions():
-    scene, sheet = sheet_scene()
+@pytest.mark.parametrize("depth", [0, 8])
+def test_aitken_ignores_pinned_reactions(depth):
+    scene, sheet = sheet_scene(depth=depth)
     try:
         aero = scene.mochi_solver.aero
         pins = np.flatnonzero(sheet.init_positions[:, 0] < 0.0)
@@ -309,8 +321,9 @@ def test_strong_open_boundaries_jet_and_oob_rollback():
         scene.destroy()
 
 
-def test_strong_staggered_nontrivial_convergence():
-    scene, sheet = sheet_scene()
+@pytest.mark.parametrize("depth", [0, 8])
+def test_strong_staggered_nontrivial_convergence(depth):
+    scene, sheet = sheet_scene(depth=depth)
     try:
         aero = scene.mochi_solver.aero
         u = aero.grid.velocity
@@ -464,3 +477,62 @@ def test_comparison_frame_uses_saved_trajectories():
         data[mode + "_air"] = np.ones((1, 2, 24, 28))
         data[mode + "_stats"] = np.zeros((1, 5))
     assert frame(data, "gust", 0).size == (1920, 1080)
+
+
+def test_anderson_requires_strong_coupling():
+    with pytest.raises(ValueError, match="requires strong coupling"):
+        AeroOptions(anderson_depth=3)
+
+
+def test_anderson_mixing_does_not_cross_environments():
+    from collections import deque
+
+    from eden.engine.solvers.aero.aero_solver import _mix_load
+
+    history = deque(maxlen=3)
+    isolated = deque(maxlen=3)
+    load = torch.zeros((2, 2, 3), dtype=torch.float64)
+    for _ in range(6):
+        # Identical residuals test regularization. One environment has converged.
+        delta = torch.full_like(load, 1e-5)
+        delta[1] = 0
+        single = _mix_load(isolated, load[:1], delta[:1])
+        load = _mix_load(history, load, delta)
+        torch.testing.assert_close(load[:1], single)
+        assert not load[1].any()
+
+
+def test_folded_sheet_mass():
+    # Non-shell soft entities must reject set_shell_density and shell_density.
+    non_shell_scene = create_mochi_scene(
+        sim_options=gs.options.SimOptions(dt=DT, substeps=1, gravity=(0, 0, 0)), show_viewer=False
+    )
+    solid = non_shell_scene.add_entity(gs.morphs.Box(size=(0.04, 0.04, 0.04)), material=Elastic(E=1e5))
+    try:
+        with pytest.raises(ValueError, match="Only shell"):
+            solid.set_shell_density([1.0])
+        with pytest.raises(ValueError, match="Only shells"):
+            _ = solid.shell_density
+    finally:
+        non_shell_scene.destroy()
+
+    scene, sheet = sheet_scene(layered=True)
+    try:
+        solver = scene.mochi_solver
+        with pytest.raises(ValueError, match="before"):
+            sheet.set_shell_density(sheet.shell_density)
+        assert sheet.mass == pytest.approx(0.0012)
+        mass = solver.aero.mass.cpu().numpy()
+        np.testing.assert_allclose(solver.soft_info.verts_mass.to_numpy()[: len(mass)], mass, rtol=1e-5)
+        assert mass.sum() == pytest.approx(sheet.mass)
+        assert np.average(sheet.init_positions[:, 0], weights=mass) == pytest.approx(0.025 / 3)
+        # Uniform upward wind must accelerate the lighter half (x < 0) faster than the 2x-dense half (x > 0),
+        # verifying that func_shell_assemble uses per-triangle shell_elems_density dynamically.
+        solver.aero.grid.velocity[0, 2] = 0.4
+        scene.step()
+        z = sheet.get_vertices_position()[0, :, 2]
+        light = sheet.init_positions[:, 0] < -0.02
+        heavy = sheet.init_positions[:, 0] > 0.02
+        assert z[light].mean() > z[heavy].mean() > 0
+    finally:
+        scene.destroy()

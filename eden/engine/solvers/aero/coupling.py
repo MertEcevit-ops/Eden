@@ -31,9 +31,18 @@ class Interface:
         self.shape = grid.velocity.shape
         local = (points - grid._origin) / grid.dx
         coord = local[:, :, None, :] - grid._offsets
-        base = torch.nan_to_num(coord.floor(), nan=0.0, posinf=0.0, neginf=0.0)
-        frac = (coord - base).unsqueeze(-2)
-        weights = torch.where(grid._corners_bool, frac, 1 - frac).prod(-1)
+        if grid.options.interface_kernel == "peskin3":
+            # Three-point immersed-boundary delta. Both the first moment and
+            # the sum of squared weights are independent of the grid phase.
+            base = torch.nan_to_num(coord.round(), nan=0.0, posinf=0.0, neginf=0.0)
+            offset = coord - base
+            root = (1 - 3 * offset.square()).sqrt().unsqueeze(-2)
+            distance = (offset.unsqueeze(-2) - grid._corners).abs()
+            weights = torch.where(grid._corners == 0, (1 + root) / 3, (5 - 3 * distance - root) / 6).prod(-1)
+        else:
+            base = torch.nan_to_num(coord.floor(), nan=0.0, posinf=0.0, neginf=0.0)
+            frac = (coord - base).unsqueeze(-2)
+            weights = torch.where(grid._corners_bool, frac, 1 - frac).prod(-1)
         self.weights = (weights * normals.unsqueeze(-1)).transpose(1, 2)
         self.in_bounds: torch.Tensor | None = None
         if grid.box is None:

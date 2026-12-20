@@ -1291,6 +1291,7 @@ class MochiSolver(GravityMixin, TimeBasedMixin, KinematicSolver):
         self.soft_info.entities_queries_tets.from_numpy(queries_tets)
         self.soft_info.entities_queries_spheres.from_numpy(queries_spheres)
         if self.n_shell_elems > 0:
+            self.soft_info.shell_elems_density.from_numpy(np.concatenate([entity.shell_density for entity in shells]))
             kernel_init_shell_fields(
                 shell_elems_v, shell_elems_hinge, shell_elems_entity_idx, self.soft_info, self.rigid_config
             )
@@ -2602,6 +2603,7 @@ class MochiSolver(GravityMixin, TimeBasedMixin, KinematicSolver):
         """
         yield from super().data
         if getattr(self, "aero", None) is not None:
+            yield ArrayItem("aero.grid.origin", DataKind.STATE, self.aero.grid._origin, envs_axis=None)
             yield ArrayItem("aero.grid.velocity", DataKind.STATE, self.aero.grid.velocity.movedim(0, -1), envs_axis=-1)
             yield ArrayItem("aero.impulse", DataKind.STATE, self.aero.impulse.movedim(0, -1), envs_axis=-1)
             yield ArrayItem("aero.slip", DataKind.STATE, self.aero.slip.movedim(0, -1), envs_axis=-1)
@@ -2657,6 +2659,15 @@ class MochiSolver(GravityMixin, TimeBasedMixin, KinematicSolver):
         # Every geom, the fixed ones included, since the state may hold a fixed link moved since (see
         # `_set_base_links_pose`); their boxes are fitted along. In every environment, as `_set_base_links_pose` does.
         kernel_update_geoms(self._envs_idx, self.dyn_state, self.dyn_info, self.rigid_info, self.rigid_config, True)
+        if getattr(self, "aero", None) is not None:
+            grid = self.aero.grid
+            origin: tuple[float, float, float] = (
+                float(grid._origin[0].item()),
+                float(grid._origin[1].item()),
+                float(grid._origin[2].item()),
+            )
+            if origin != grid.options.origin:
+                grid.options = grid.options.model_copy(update={"origin": origin})
         self._external_state_dirty_mask[tensor_to_array(envs_idx)] = False
         self._is_contacts_recorded = False
 
