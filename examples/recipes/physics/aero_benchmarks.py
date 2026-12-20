@@ -114,12 +114,30 @@ def paper(case):
     return mesh, mass
 
 
-def simulate(case, samples, card_kernel="peskin3", card_steps=4):
-    data = run(case, samples, card_kernel, fine=card_steps == 103 and case in ("card", "flutter"))
+def simulate(
+    case,
+    samples,
+    card_kernel="peskin3",
+    card_steps=4,
+    transport="donor",
+    adaptive=False,
+    fine_landing=False,
+    sampling="vertex",
+):
+    data = run(
+        case,
+        samples,
+        card_kernel,
+        transport,
+        adaptive,
+        fine_landing=fine_landing,
+        sampling=sampling,
+        fine=card_steps == 103 and case in ("card", "flutter"),
+    )
     if case in ("card", "flutter"):
         # A separate short solve resolves the first ten coupled steps without
         # changing dt mid-flight or interpolating the much coarser movie.
-        probe = run(case, samples, card_kernel, release=True)
+        probe = run(case, samples, card_kernel, transport, adaptive, release=True, sampling=sampling)
         _, v = trajectory(probe)
         data.update(
             release_time=probe["time"],
@@ -130,20 +148,30 @@ def simulate(case, samples, card_kernel="peskin3", card_steps=4):
     return data
 
 
-def run(case, samples, card_kernel, *, release=False, fine=False):
+def run(
+    case, samples, card_kernel, transport, adaptive, *, release=False, fine=False, fine_landing=False, sampling="vertex"
+):
     import genesis as gs
 
     from eden.engine.solvers.aero import AeroOptions
+    from eden.engine.solvers.aero.refinement import MovingPatch
     from eden.engine.solvers.mochi import MochiOptions, create_mochi_scene
     from eden.engine.solvers.mochi.materials import Rigid, Shell
 
     _, _, h, size, origin = CASES[case]
+    if case == "landing" and (fine_landing or transport != "donor"):
+        # Keep the floor half a cell above the air boundary. The 30 mm
+        # MUSCL run failed the contact solve near touchdown on Babel.
+        h, size, origin = 0.02, (34, 28, 21), (-0.34, -0.28, -0.01)
     card = case in ("card", "flutter")
     subdivisions = 103 if fine else (2 if card and not release else 1)
     interval = RELEASE_DT if release else (0.005 if fine else DT)
     air = AeroOptions(
         resolution=size,
         spacing=h,
+        transport=transport,
+        shell_sampling=sampling,
+        max_subcycles=128 if transport != "donor" else 32,
         interface_kernel=card_kernel if card else ("peskin3" if case == "plane" else "linear"),
         origin=origin,
         anderson_depth=0 if card else 8,
@@ -201,6 +229,7 @@ def run(case, samples, card_kernel, *, release=False, fine=False):
             records = []
             drift = []
             aero = scene.mochi_solver.aero
+            patch = MovingPatch(aero.grid) if adaptive and case != "landing" else None
             sweeps = []
             residuals = []
             intervals = samples if fine else 2 * samples
@@ -216,7 +245,11 @@ def run(case, samples, card_kernel, *, release=False, fine=False):
                 x = sheet.get_vertices_position()[0].cpu().numpy().copy()
                 contact = case == "landing" and bool(sheet.get_vertices_contact_force().abs().max().item())
                 if case != "landing":
-                    aero.grid.recenter((x.min(0) + x.max(0)) / 2)
+                    center = (x.min(0) + x.max(0)) / 2
+                    if patch is None:
+                        aero.grid.recenter(center)
+                    elif i:
+                        patch.sync(center, interval)
                     origin = aero.grid.options.origin
                 if np.any(x < origin) or np.any(x > np.array(origin) + h * np.array(size)):
                     raise RuntimeError(f"Left air domain at {i * interval}s")
@@ -343,6 +376,20 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--case", choices=(*CASES, "all"), default="card", help="Benchmark to run")
     parser.add_argument(
+        "--adaptive",
+        action="store_true",
+        help="Track flying shells with two levels of air resolution (fixed grid for landing)",
+    )
+    parser.add_argument(
+        "--fine-landing", action="store_true", help="Use 20 mm air cells for donor landing to match the MUSCL grid"
+    )
+    parser.add_argument(
+        "--sampling", choices=("vertex", "centroid"), default="vertex", help="Air contact locations on the sheet"
+    )
+    parser.add_argument(
+        "--transport", choices=("donor", "muscl", "particles"), default="donor", help="Air momentum transport"
+    )
+    parser.add_argument(
         "--card-steps",
         type=int,
         choices=(4, 103),
@@ -382,6 +429,10 @@ def main():
                 3 if en.is_smoke() else (args.steps if args.steps is not None else CASES[case][0]),
                 args.card_kernel,
                 args.card_steps,
+                args.transport,
+                args.adaptive,
+                args.fine_landing,
+                args.sampling,
             )
         report = json.dumps(measure(case, data), indent=2, allow_nan=False)
         print(report)

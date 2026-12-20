@@ -76,7 +76,8 @@ class AeroSolver:
         self.faces = torch.as_tensor(np.concatenate(triangles), device=device, dtype=torch.long)
         self.mass = torch.as_tensor(np.concatenate(masses), device=device, dtype=dtype)
         self.impulse = self.mass.new_zeros((batch, offset, 3))
-        self.slip = self.mass.new_zeros((batch, offset))
+        self.sample_faces: torch.Tensor | None = self.faces if options.shell_sampling == "centroid" else None
+        self.slip = self.mass.new_zeros((batch, offset if self.sample_faces is None else len(self.faces)))
 
         self.strong = options.coupling == "strong"
         self.sweeps = torch.zeros(batch, dtype=torch.int32, device=device)
@@ -85,9 +86,12 @@ class AeroSolver:
     def _compute_normals(self, position: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
         a, b, c = position[:, self.faces].unbind(2)
         area = torch.linalg.cross(b - a, c - a)
-        normals = torch.zeros_like(position)
-        for idx in self.faces.T:
-            normals.index_add_(1, idx, area)
+        if self.sample_faces is None:
+            normals = torch.zeros_like(position)
+            for idx in self.faces.T:
+                normals.index_add_(1, idx, area)
+        else:
+            normals = area
         length = normals.norm(dim=-1, keepdim=True)
         normals_ok = (length > 0).all()
         normals = torch.where(length > 0, normals / length.clamp_min(torch.finfo(position.dtype).tiny), 0)
@@ -123,10 +127,12 @@ class AeroSolver:
         torch.Tensor,
     ]:
         velocities: list[torch.Tensor] = []
+        if self.sample_faces is not None:
+            position = position[:, self.sample_faces].mean(2)
         if rigid is None:
             sample_points = position
             air, projected, impulse, slip, in_bounds = _exchange(
-                self.grid, predicted, position, velocity, normals, inv_mass, check_bounds=False
+                self.grid, predicted, position, velocity, normals, inv_mass, self.sample_faces, check_bounds=False
             )
         else:
             from eden.engine.solvers.aero.rigid import _project_bodies
@@ -140,6 +146,7 @@ class AeroSolver:
                 torch.cat((directions, normals), dim=1),
                 blocks,
                 shell=(velocity, inv_mass),
+                faces=self.sample_faces,
                 check_bounds=False,
                 prepared=prepared,
             )
@@ -261,7 +268,8 @@ class AeroSolver:
             # the inner PCG solution. Also bound the full free-vertex mismatch.
             delta = (impulse[:, -n:] - load) * free_vec
             mismatch = projected - velocity
-            slip[:, -n:] += (mismatch * normals).sum(-1)
+            sample_error = mismatch if self.sample_faces is None else mismatch[:, self.sample_faces].mean(2)
+            slip[:, -normals.size(1) :] += (sample_error * normals).sum(-1)
             error = torch.maximum(slip.abs().amax(1), mismatch.norm(dim=-1).amax(1))
             error_finite = torch.isfinite(error).all()
             sweeps = torch.where(active & proj_ok & error_finite & (error <= options.coupling_tolerance), k + 1, sweeps)

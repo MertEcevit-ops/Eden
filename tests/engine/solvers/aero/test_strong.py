@@ -25,12 +25,14 @@ def scene_for(options):
     )
 
 
-def sheet_scene(budget=32, depth=0, layered=False):
+def sheet_scene(budget=32, depth=0, layered=False, sampling="vertex"):
     scene = scene_for(
         AeroOptions(
             coupling="strong",
             coupling_iterations=budget,
             anderson_depth=depth,
+            shell_sampling=sampling,
+            transport="particles" if sampling == "centroid" else "donor",
             resolution=(12, 12, 12),
             spacing=0.025,
             origin=(-0.15, -0.15, -0.15),
@@ -55,9 +57,9 @@ def sheet_scene(budget=32, depth=0, layered=False):
     return scene, sheet
 
 
-@pytest.mark.parametrize("depth", [0, 8])
-def test_strong_checkpoint_and_pins(depth):
-    scene, sheet = sheet_scene(depth=depth)
+@pytest.mark.parametrize(("depth", "sampling"), [(0, "vertex"), (8, "vertex"), (8, "centroid")])
+def test_strong_checkpoint_and_pins(depth, sampling):
+    scene, sheet = sheet_scene(depth=depth, sampling=sampling)
     try:
         aero = scene.mochi_solver.aero
         u = aero.grid.velocity
@@ -73,6 +75,9 @@ def test_strong_checkpoint_and_pins(depth):
         assert x[0, :, 2].mean() > 0 and not v[0, pins].any()
         torch.testing.assert_close((x - initial) / DT, v, atol=1e-6, rtol=1e-5)
         normals = aero._normals(x)
+        if sampling == "centroid":
+            x = x[:, aero.faces].mean(2)
+            v = v[:, aero.faces].mean(2)
         measured = Interface(aero.grid, x, normals).sample(u) - (normals * v).sum(-1)
         torch.testing.assert_close(aero.slip, measured, rtol=1e-5, atol=2e-7)
         assert measured.abs().max() <= aero.grid.options.coupling_tolerance
@@ -108,12 +113,18 @@ def test_exhausted_sweeps_leave_air_and_shell_uncommitted():
         scene.destroy()
 
 
-def test_strong_native_plate_impulse_once(tmp_path):
-    scene = scene_for(settings(tolerance=1e-5).model_copy(update={"coupling": "strong", "coupling_tolerance": 3e-4}))
+@pytest.mark.parametrize("sampling", ["vertex", "centroid"])
+def test_strong_native_plate_impulse_once(tmp_path, sampling):
+    scene = scene_for(
+        settings(tolerance=1e-5).model_copy(
+            update={"coupling": "strong", "coupling_tolerance": 3e-4, "shell_sampling": sampling}
+        )
+    )
     try:
         sheet = add_sheet(scene, "launch")
         (plate,), _, _ = build("launch", scene, tmp_path, batch=2)
         aero = scene.mochi_solver.aero
+        assert aero.slip.shape == (2, len(sheet.elems) if sampling == "centroid" else len(sheet.init_positions))
         sheet.set_velocity([[0, 0, 0.25]], envs_idx=[0])
         before = sheet.get_vertices_velocity().clone()
         initial = sheet.get_vertices_position().clone()

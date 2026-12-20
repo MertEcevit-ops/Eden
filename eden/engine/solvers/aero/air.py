@@ -12,8 +12,9 @@ from typing import Any
 import numpy as np
 import torch
 
-from eden.engine.solvers.aero.boundaries import OpenBox
+from eden.engine.solvers.aero.boundaries import OpenBox, limited_slope
 from eden.engine.solvers.aero.options import AeroOptions, AirSource
+from eden.engine.solvers.aero.particles import FaceParticles
 from eden.engine.solvers.aero.sources import source_fields
 
 
@@ -39,6 +40,7 @@ class MACGrid:
         shape = tuple(n + int(options.boundaries is not None) for n in options.resolution)
         self.velocity = self._wind.unsqueeze(0).expand(batch, 3, *shape).contiguous()
         self.box = OpenBox(options, self.velocity) if options.boundaries is not None else None
+        self.particles = FaceParticles(self) if options.transport == "particles" else None
         self.rate: torch.Tensor | None = None
         self.drive: torch.Tensor | None = None
         self.target_divergence: torch.Tensor | float = 0.0
@@ -113,12 +115,17 @@ class MACGrid:
                 dst = dst.narrow(axis, max(-int(delta), 0), length)
             dst.copy_(src)
         self.velocity.copy_(self.box.project(moved))
-        new_origin: tuple[float, float, float] = (
-            float(opt.origin[0] + int(shift[0]) * self.dx),
-            float(opt.origin[1] + int(shift[1]) * self.dx),
-            float(opt.origin[2] + int(shift[2]) * self.dx),
+        self._set_origin(
+            (
+                opt.origin[0] + int(shift[0]) * self.dx,
+                opt.origin[1] + int(shift[1]) * self.dx,
+                opt.origin[2] + int(shift[2]) * self.dx,
+            )
         )
-        self.options = opt.model_copy(update={"origin": new_origin})
+
+    def _set_origin(self, origin: Sequence[float] | np.ndarray) -> None:
+        new_origin: tuple[float, float, float] = (float(origin[0]), float(origin[1]), float(origin[2]))
+        self.options = self.options.model_copy(update={"origin": new_origin})
         self._origin.copy_(torch.tensor(new_origin, device=self._origin.device, dtype=self._origin.dtype))
 
     def reset(self, idx: Any) -> None:
@@ -157,18 +164,18 @@ class MACGrid:
         nu = self.options.viscosity
         # Each environment owns its CFL clock. Completed rows must also skip
         # subsequent projections so their roundoff is independent of the batch.
+        high_order = self.options.transport == "muscl"
+        cfl = 0.45 if high_order or self.particles is not None else 0.85
         remaining = u.new_full((u.shape[0],), dt)
         max_subcycles = self.options.max_subcycles
         for subcycle in range(max_subcycles):
             rate = (u.abs().amax(dim=(-3, -2, -1)).sum(1) + 6 * nu / self.dx) / self.dx
             finite = torch.isfinite(rate).all()
-            h = torch.where(finite, torch.minimum(remaining, 0.85 / rate.clamp_min(1e-12)), 0)
-            delta = self.box.transport(u, nu) if self.box is not None else self._periodic_transport(u, nu)
+            h = torch.where(finite, torch.minimum(remaining, cfl / rate.clamp_min(1e-12)), 0)
             step = h[:, None, None, None, None]
-            trial = u + (step / self.dx) * delta
-            if self.rate is not None and self.drive is not None:
-                trial = (trial + step * self.drive) / (1 + step * self.rate)
-            projected = self.box.project(trial, self.target_divergence) if self.box is not None else self.project(trial)
+            projected = self._stage(u, step, nu)
+            if high_order:
+                projected = self._stage(projected, step, nu, initial=u)
             u = torch.where(step > 0, projected, u)
             remaining = remaining - h
             more = (remaining > 0).any()
@@ -181,8 +188,24 @@ class MACGrid:
                     return u, None, None
         return u, finite, ~more
 
+    def _stage(
+        self, u: torch.Tensor, step: torch.Tensor, nu: float, initial: torch.Tensor | None = None
+    ) -> torch.Tensor:
+        if self.particles is not None:
+            trial = self.particles.transport(u, step / self.dx, nu / self.dx)
+        else:
+            delta = self.box.transport(u, nu) if self.box is not None else self._periodic_transport(u, nu)
+            trial = u + (step / self.dx) * delta
+        if self.rate is not None and self.drive is not None:
+            trial = (trial + step * self.drive) / (1 + step * self.rate)
+        if initial is not None:
+            # Project the combination. Moving a jet can change the prescribed
+            # divergence between steps, so the old velocity may violate it.
+            trial = 0.5 * (initial + trial)
+        return self.box.project(trial, self.target_divergence) if self.box is not None else self.project(trial)
+
     def advance(self, dt: float) -> torch.Tensor:
-        """Conservative donor-cell transport and explicit diffusion with bounded CFL substeps."""
+        """Momentum transport and explicit diffusion with bounded CFL substeps."""
         u, finite, cfl_ok = self._advance(dt)
         if finite is not None and cfl_ok is not None:
             status = int(((~cfl_ok).to(torch.int8) | ((~finite).to(torch.int8) << 1)).item())
@@ -201,6 +224,12 @@ class MACGrid:
             forward = torch.roll(u, -1, j + 2)
             speed = forward[:, j]
             advector = 0.5 * (speed[:, None] + torch.stack([torch.roll(speed, 1, i + 1) for i in range(3)], 1))
-            flux = advector * torch.where(advector >= 0, u, forward) - (nu / self.dx) * (forward - u)
+            diff = forward - u
+            left, right = u, forward
+            if self.options.transport == "muscl":
+                slope = 0.5 * limited_slope(torch.roll(diff, 1, j + 2), diff)
+                left = u + slope
+                right = forward - torch.roll(slope, -1, j + 2)
+            flux = advector * torch.where(advector >= 0, left, right) - (nu / self.dx) * diff
             delta += torch.roll(flux, 1, j + 2) - flux
         return delta

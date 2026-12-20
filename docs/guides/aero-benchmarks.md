@@ -150,3 +150,131 @@ fills new cells with still air and projects the result to restore
 incompressibility. The finite window discards the distant wake. The
 landing grid stays fixed. These differences from STRING's adaptive
 air discretization limit quantitative agreement.
+
+## Wake transport and moving refinement
+
+Run each variant in a separate directory. This keeps release conditions,
+the coupling tolerance and the scoring windows fixed.
+
+```bash
+uv run python examples/recipes/physics/aero_benchmarks.py --case all --fine-landing --record -o renders/donor
+uv run python examples/recipes/physics/aero_benchmarks.py --case all --transport muscl --record -o renders/muscl
+uv run python examples/recipes/physics/aero_benchmarks.py --case all --transport muscl --adaptive --record -o renders/patch
+```
+
+The default `AeroOptions(transport="donor")` uses donor-cell fluxes.
+`transport="muscl"` reconstructs left and right velocities with a
+monotonized central slope limiter. Adjacent cells share a momentum flux.
+Both Runge–Kutta stages project the velocity. The advective and diffusive
+CFL limit falls from 0.85 to 0.45. Each environment advances on its own
+clock. The recipe allows 128 subcycles for this more expensive option.
+Near the box boundary, the end cells revert to piecewise constant states.
+Open faces use interior momentum on outflow and ambient `wind` momentum
+(zero in still air) on backflow. Prescribed inlets still supply their configured velocity.
+
+The `--adaptive` option tracks the shell with a fine patch inside an open
+coarse grid. The original fine spacing and cell count stay fixed. Coarse
+cells are twice as wide. Together these grids cover eight times the fine
+volume with twice its cell count. A uniform fine grid covering the same
+volume would require eight times the cells. This comparison counts grid
+cells only. It excludes interpolation buffers and pressure workspaces.
+
+At each recording interval the outer grid advances over the elapsed time.
+Each covered coarse face receives the average of four fine faces. The
+grids then move in whole coarse cells. Coincident fine faces keep their
+values. Trilinear interpolation at staggered face positions supplies new
+fine faces and the patch's exterior normal velocities. The coarse exterior
+receives quiescent air. Both grids project again after transfer.
+
+This is a body-following, two-level approximation with separate pressure
+solves. The projections can change interface fluxes. The shell couples
+only on the fine grid, and the far wake is lost when it leaves the coarse
+box. STRING uses particle flow maps and an adaptive octree. The two-level
+mode supports a single environment without wind or sources, six open faces
+and axis lengths divisible by four with at least eight cells. The landing
+case retains a fixed grid and floor even with `--adaptive`.
+
+The default donor landing keeps its original 30 mm spacing. MUSCL uses
+20 mm cells for landing because the 30 mm run failed to converge near
+touchdown, even with additional Newton iterations. Use `--fine-landing`
+for a matched donor control. Both runs keep the original contact ramp,
+2.5 ms timestep and convergence tolerances. The 20 mm box spans
+0.68 × 0.56 × 0.42 m, with the floor half a cell above the lower wall.
+
+Run `uv run pytest -q tests/engine/solvers/aero/test_wake.py` for a
+translating Taylor–Green vortex, per-environment timing and a return trip
+through the coarse wake. The vortex test compares velocity error against
+an exact translating solution and measures kinetic energy after subtracting
+the uniform drift. The flight metrics separately measure motion of the
+coupled shell.
+
+## Particle wake transport and triangle sampling
+
+```bash
+uv run python examples/recipes/physics/aero_benchmarks.py --case all --transport particles --sampling centroid --video
+```
+
+The two options are independent. Use `--sampling vertex` for a control
+with identical transport. The default remains donor transport and vertex
+sampling. The particle landing uses the same 20 mm box as MUSCL.
+
+With `AeroOptions(transport="particles")`, each active staggered face
+seeds one particle carrying its velocity component. A midpoint step
+moves the particles with all three velocity components. Each deposits
+mass and momentum on up to eight nearby faces of its own component.
+A limited linear reconstruction reduces smoothing. Periodic domains
+restore the mean momentum per component. At open boundaries particles
+can leave and the missing volume is filled with ambient `wind` (still air
+when `wind` is zero); prescribed inlets supply `inlet_velocity`. The grid
+applies viscosity, sources and a pressure projection each substep.
+
+The solver re-seeds from the grid every CFL substep. Strong coupling
+can retry a shell step without advancing the air twice. This approach
+uses temporary storage for the eight deposition weights and indices per
+particle. It discards subcell history on remeshing, unlike STRING's
+persistent flow maps. With `--adaptive`, both levels transport particles
+and exchange grid velocities.
+
+With `AeroOptions(shell_sampling="centroid")`, each triangle supplies
+one normal and one velocity at its centroid. This keeps the two normals
+on either side of a fold distinct. The transpose of the velocity
+interpolation shares each impulse equally among the three vertices,
+preserving work, force and torque. The projection accounts for shared
+vertices when computing how one triangle's impulse changes its neighbors'
+normal velocities. Fixed vertices transfer their reaction to the support.
+The shell solver reports slip per triangle and impulse per vertex.
+
+### Wake retention
+
+On Babel, an inviscid translating Taylor–Green vortex on a 32 × 32 × 4
+periodic grid gave the following results after 32 steps of 1/128 s.
+Velocity error is the L2 norm of the difference from the analytic field
+divided by the norm of the analytic velocity fluctuation.
+
+| Transport | Relative error | Fluctuation energy retained |
+| --- | ---: | ---: |
+| Donor | 12.18% | 77.34% |
+| MUSCL | 1.01% | 99.63% |
+| Particles | 1.16% | 100.04% |
+
+Particles gained a small amount of energy at 0.25 s. At 4 s (512 steps)
+they retained 99.76% with 4.43% relative error. This test checks
+smooth advection in free air. It does not measure wake shedding at a
+moving paper edge.
+
+### Flight and contact with particle transport
+
+One FP64 Babel run per configuration, with the single-level grid and the reference windows above.
+
+| Metric | Particle + vertex | Particle + centroid | STRING |
+| --- | ---: | ---: | ---: |
+| Square release ratio | 0.8681 | 0.8792 | 0.8827 |
+| Square pitch at 0.5 s | −24.0° | −19.9° | +276° |
+| Wide release ratio | 0.8702 | 0.8671 | 0.8388 |
+| Wide pitch at 0.5 s | −5.9° | −10.3° | +17.4° |
+| Airplane glide ratio | 1.545 | 0.862 | 0.809 |
+| Landing time | 0.5500 s | 0.5025 s | 0.56372 s |
+
+The airplane reached 52.5° peak pitch against STRING’s 53°. Triangle sampling reduced the absolute glide-ratio error by 93% relative to the vertex control.
+
+Triangle sampling cut the square release error by 76%. Both cards were transient at 0.5 s and fluttered by 0.8 s with triangle sampling. The square still did not tumble. The wide card’s initial acceleration improved slightly while its pitch moved farther from the reference. Both landing runs used the same 20 mm spacing. Triangle sampling gave 0.113 mm minimum clearance but landed 61 ms early. Eden detects the first force and STRING reports the first contact pair.

@@ -18,31 +18,50 @@ def grid(boundaries=OPEN, batch=2, dtype=torch.float64, **kw):
     return MACGrid(options, batch, device="cpu", dtype=dtype)
 
 
+@pytest.mark.parametrize("transport", ["donor", "muscl", "particles"])
 @pytest.mark.parametrize("face", range(6))
-def test_uniform_inlet(face):
+def test_uniform_inlet(transport, face):
     faces = ["wall"] * 6
     faces[face] = "inlet"
     faces[face ^ 1] = "open"
     wind = [0.0] * 3
     wind[face // 2] = (-1) ** (face % 2) * 1.2
-    g = grid(tuple(faces), inlet_velocity=tuple(wind))
+    g = grid(tuple(faces), inlet_velocity=tuple(wind), transport=transport)
     u = g.advance(0.022)
     for i in range(3):
         assert (g.box.component(u, i) - wind[i]).abs().max() < 1e-11
     assert g.divergence(u).abs().max() < 1e-11
 
 
-def test_oblique_inlet_with_viscosity():
+@pytest.mark.parametrize("transport", ["donor", "muscl", "particles"])
+def test_oblique_inlet_with_viscosity(transport):
     g = grid(
         ("inlet", "open", "open", "open", "wall", "wall"),
         inlet_velocity=(1.0, 0.5, 0.0),
         wind=(1.0, 0.5, 0.0),
         viscosity=1e-3,
+        transport=transport,
     )
     u = g.advance(0.01)
     for i, expected in enumerate((1.0, 0.5, 0.0)):
         assert (g.box.component(u, i) - expected).abs().max() < 1e-12
     assert g.divergence(u).abs().max() < 1e-12
+
+
+@pytest.mark.parametrize("transport", ["donor", "muscl", "particles"])
+def test_wind_tunnel_oblique_inlet_startup(transport):
+    g = grid(
+        ("inlet", "open", "wall", "wall", "wall", "wall"),
+        inlet_velocity=(1.0, 0.5, 0.0),
+        wind=(0.0, 0.0, 0.0),
+        viscosity=1e-3,
+        transport=transport,
+    )
+    # Tangential inlet momentum must enter the tunnel even when starting from still air.
+    u = g.advance(0.04)
+    uy = g.box.component(u, 1)
+    assert uy[:, 0].mean() > 0.2
+    assert g.divergence(u).abs().max() < 1e-11
 
 
 def test_no_wrap_and_impulse_projection():
@@ -143,12 +162,14 @@ def test_float32_open_box_and_padding_isolation():
     assert g.divergence(air).abs().max() < 1e-5
 
 
-def test_moving_and_paired_sources_and_validation():
+@pytest.mark.parametrize("transport", ["donor", "muscl", "particles"])
+def test_moving_and_paired_sources_and_validation(transport):
     jet = AirSource(kind="jet", center=(-0.05, 0, 0), radius=0.03, speed=1)
     sink = AirSource(kind="suction", center=(0.05, 0, 0), radius=0.03, speed=1)
-    g = grid()
+    g = grid(transport=transport)
     g.set_sources((jet, sink))
     d = g.divergence(g.advance(0.001))
+    torch.testing.assert_close(d, g.target_divergence.expand_as(d), rtol=0, atol=1e-10)
     assert d[:, 2].mean() > 0 and d[:, 7].mean() < 0
     assert d.mean().abs() < 1e-12
     g.set_sources([jet.model_copy(update={"center": sink.center})])

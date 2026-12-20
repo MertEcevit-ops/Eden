@@ -67,6 +67,35 @@ class Interface:
         return values.new_zeros(self.shape).flatten(2).scatter_add_(2, self.idx, values).view(self.shape)
 
 
+class ShellMap:
+    """Barycentric normal speed B and its work-conjugate impulse B^T."""
+
+    def __init__(self, normals: torch.Tensor, inverse_mass: torch.Tensor, faces: torch.Tensor | None = None) -> None:
+        self.normals = normals
+        self.inverse_mass = inverse_mass
+        self.faces = faces
+        self.diagonal = inverse_mass if faces is None else inverse_mass[:, faces].sum(-1) / 9
+
+    def speed(self, v: torch.Tensor) -> torch.Tensor:
+        if self.faces is not None:
+            v = v[:, self.faces].mean(2)
+        return (v * self.normals).sum(-1)
+
+    def impulse(self, x: torch.Tensor) -> torch.Tensor:
+        traction = x.unsqueeze(-1) * self.normals
+        if self.faces is None:
+            return traction
+        result = traction.new_zeros((*self.inverse_mass.shape, 3))
+        for corner in self.faces.T:
+            result.index_add_(1, corner, traction, alpha=1 / 3)
+        return result
+
+    def mobility(self, x: torch.Tensor) -> torch.Tensor:
+        if self.faces is None:
+            return self.inverse_mass * x
+        return self.speed(self.inverse_mass.unsqueeze(-1) * self.impulse(x))
+
+
 def _exchange(
     grid: "MACGrid",
     air: torch.Tensor,
@@ -74,24 +103,24 @@ def _exchange(
     velocity: torch.Tensor,
     normals: torch.Tensor,
     inverse_mass: torch.Tensor,
+    faces: torch.Tensor | None = None,
     *,
     check_bounds: bool = False,
 ) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor | None]:
-    normal_speed = (velocity * normals).sum(-1)
+    shell = ShellMap(normals, inverse_mass, faces)
     updated, x, sampled, in_bounds = _project_interface(
         grid,
         air,
         points,
         normals,
-        normal_speed,
-        inverse_mass,
-        lambda p: inverse_mass * p,
+        shell.speed(velocity),
+        shell.diagonal,
+        shell.mobility,
         check_bounds=check_bounds,
     )
-    impulse = x.unsqueeze(-1) * normals
+    impulse = shell.impulse(x)
     projected = velocity + inverse_mass.unsqueeze(-1) * impulse
-    slip = sampled - (projected * normals).sum(-1)
-    return updated, projected, impulse, slip, in_bounds
+    return updated, projected, impulse, sampled - shell.speed(projected), in_bounds
 
 
 def exchange(
@@ -101,14 +130,11 @@ def exchange(
     velocity: torch.Tensor,
     normals: torch.Tensor,
     inverse_mass: torch.Tensor,
+    faces: torch.Tensor | None = None,
 ) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor]:
-    """Project predicted velocities together in the mass metric, one scalar constraint per vertex.
-
-    Solve (M_shell^-1 + J P J^T / m_air) lambda = J u - n.v with batched PCG.
-    A fixed vertex has zero mobility. Its reaction belongs to the external support.
-    """
+    """Solve (B M^-1 B^T + J P J^T / m_air) lambda = J u - B v."""
     updated, projected, impulse, slip, _ = _exchange(
-        grid, air, points, velocity, normals, inverse_mass, check_bounds=True
+        grid, air, points, velocity, normals, inverse_mass, faces, check_bounds=True
     )
     return updated, projected, impulse, slip
 
