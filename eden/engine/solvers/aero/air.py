@@ -14,7 +14,7 @@ import torch
 
 from eden.engine.solvers.aero.boundaries import OpenBox, limited_slope
 from eden.engine.solvers.aero.options import AeroOptions, AirSource
-from eden.engine.solvers.aero.particles import FaceParticles
+from eden.engine.solvers.aero.particles import FaceParticles, FlowMaps
 from eden.engine.solvers.aero.sources import source_fields
 
 
@@ -40,7 +40,10 @@ class MACGrid:
         shape = tuple(n + int(options.boundaries is not None) for n in options.resolution)
         self.velocity = self._wind.unsqueeze(0).expand(batch, 3, *shape).contiguous()
         self.box = OpenBox(options, self.velocity) if options.boundaries is not None else None
-        self.particles = FaceParticles(self) if options.transport == "particles" else None
+        self.particles: FaceParticles | None = FaceParticles(self) if options.transport == "particles" else None
+        self.maps: FlowMaps | None = FlowMaps(self) if options.transport == "flowmap" else None
+        if self.maps is not None:
+            self.particles = self.maps
         self.rate: torch.Tensor | None = None
         self.drive: torch.Tensor | None = None
         self.target_divergence: torch.Tensor | float = 0.0
@@ -115,6 +118,8 @@ class MACGrid:
                 dst = dst.narrow(axis, max(-int(delta), 0), length)
             dst.copy_(src)
         self.velocity.copy_(self.box.project(moved))
+        if self.maps is not None:
+            self.maps.shift(shift)
         self._set_origin(
             (
                 opt.origin[0] + int(shift[0]) * self.dx,
@@ -129,6 +134,8 @@ class MACGrid:
         self._origin.copy_(torch.tensor(new_origin, device=self._origin.device, dtype=self._origin.dtype))
 
     def reset(self, idx: Any) -> None:
+        if self.maps is not None:
+            self.maps.reset(idx)
         if self.box is not None:
             wind = self.box.project(self._wind.unsqueeze(0), self.target_divergence)[0]
         else:
@@ -151,6 +158,13 @@ class MACGrid:
         gradient = torch.stack([potential - torch.roll(potential, 1, i + 1) for i in range(3)], 1)
         return velocity - gradient / self.dx
 
+    def commit(self, velocity: torch.Tensor) -> None:
+        self.velocity.copy_(velocity)
+        if self.maps is not None and self.maps.pending is not None:
+            for dst, src in zip(self.maps.state, self.maps.pending):
+                dst.copy_(src)
+            self.maps.pending = None
+
     def _advance(self, dt: float) -> tuple[torch.Tensor, torch.Tensor | None, torch.Tensor | None]:
         """Advance velocity and return ``(u, finite, cfl_ok)``.
 
@@ -161,6 +175,8 @@ class MACGrid:
         if not math.isfinite(dt) or dt <= 0:
             raise ValueError(f"Expected positive finite air timestep, got {dt}")
         u = torch.where(self.box.mask, self.velocity, 0) if self.box is not None else self.velocity
+        if self.maps is not None:
+            self.maps.pending = self.maps.state
         nu = self.options.viscosity
         # Each environment owns its CFL clock. Completed rows must also skip
         # subsequent projections so their roundoff is independent of the batch.

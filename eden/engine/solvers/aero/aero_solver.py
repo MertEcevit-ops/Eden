@@ -193,7 +193,7 @@ class AeroSolver:
             # velocities now so sensors and the next substep see the correction.
             self.rigid.scene.rigid_solver.refresh_forward_kinematics(None)
             impulse, slip = impulse[:, count:], slip[:, count:]
-        self.grid.velocity.copy_(air)
+        self.grid.commit(air)
         self.impulse.copy_(impulse)
         self.slip.copy_(slip)
 

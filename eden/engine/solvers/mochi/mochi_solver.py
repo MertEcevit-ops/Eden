@@ -2605,6 +2605,9 @@ class MochiSolver(GravityMixin, TimeBasedMixin, KinematicSolver):
         if getattr(self, "aero", None) is not None:
             yield ArrayItem("aero.grid.origin", DataKind.STATE, self.aero.grid._origin, envs_axis=None)
             yield ArrayItem("aero.grid.velocity", DataKind.STATE, self.aero.grid.velocity.movedim(0, -1), envs_axis=-1)
+            if self.aero.grid.maps is not None:
+                for name, field in zip(("displacement", "reference", "deposit", "age"), self.aero.grid.maps.state):
+                    yield ArrayItem(f"aero.grid.maps.{name}", DataKind.STATE, field.movedim(0, -1), envs_axis=-1)
             yield ArrayItem("aero.impulse", DataKind.STATE, self.aero.impulse.movedim(0, -1), envs_axis=-1)
             yield ArrayItem("aero.slip", DataKind.STATE, self.aero.slip.movedim(0, -1), envs_axis=-1)
             if self.aero.strong:
@@ -2668,6 +2671,8 @@ class MochiSolver(GravityMixin, TimeBasedMixin, KinematicSolver):
             )
             if origin != grid.options.origin:
                 grid.options = grid.options.model_copy(update={"origin": origin})
+            if grid.maps is not None:
+                grid.maps.pending = None
         self._external_state_dirty_mask[tensor_to_array(envs_idx)] = False
         self._is_contacts_recorded = False
 

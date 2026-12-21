@@ -387,7 +387,10 @@ def main():
         "--sampling", choices=("vertex", "centroid"), default="vertex", help="Air contact locations on the sheet"
     )
     parser.add_argument(
-        "--transport", choices=("donor", "muscl", "particles"), default="donor", help="Air momentum transport"
+        "--transport",
+        choices=("donor", "muscl", "particles", "flowmap"),
+        default="donor",
+        help="Air momentum transport",
     )
     parser.add_argument(
         "--card-steps",

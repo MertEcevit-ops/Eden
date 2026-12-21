@@ -62,12 +62,14 @@ class AeroOptions(BaseModel):
     wind: Vector = (0.0, 0.0, 0.0)
     density: PositiveFloat = 1.2
     viscosity: float = Field(default=1.5e-5, ge=0.0, description="Kinematic viscosity in m²/s")
-    transport: Literal["donor", "muscl", "particles"] = "donor"
-    """Donor-cell Euler, projected MUSCL RK2, or remeshed momentum particles.
+    transport: Literal["donor", "muscl", "particles", "flowmap"] = "donor"
+    """Donor-cell Euler, MUSCL RK2, remeshed particles or persistent forward flow maps.
 
-    Under `"muscl"` and `"particles"`, incoming `"open"` faces draw ambient `wind`
-    momentum instead of extrapolating interior wake velocity.
+    Under `"muscl"`, `"particles"` and `"flowmap"`, incoming `"open"` faces draw ambient
+    `wind` momentum instead of extrapolating interior wake velocity.
     """
+    map_steps: int = Field(default=3, ge=2, le=4)
+    """Rebase the map after this many CFL steps to stay inside the periodic halo."""
     shell_sampling: Literal["vertex", "centroid"] = "vertex"
     """Enforce free slip at shell vertices or at each triangle centroid."""
     interface_kernel: Literal["linear", "peskin3"] = "linear"
@@ -96,6 +98,10 @@ class AeroOptions(BaseModel):
             raise ValueError(
                 f"Anderson mixing (`anderson_depth={self.anderson_depth}`) requires strong coupling "
                 f"(`coupling='strong'`, got {self.coupling!r})."
+            )
+        if self.map_steps != 3 and self.transport != "flowmap":
+            raise ValueError(
+                f"`map_steps={self.map_steps}` only applies to `transport='flowmap'`, got `transport={self.transport!r}`."
             )
         if self.boundaries is None:
             if any(self.inlet_velocity):

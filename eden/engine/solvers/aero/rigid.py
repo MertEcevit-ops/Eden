@@ -295,7 +295,7 @@ class SharedRigidAero(RigidBoundaries):
                 "Increase iterations or space samples farther apart."
             )
         self.apply(projected, impulse, slip)
-        self.grid.velocity.copy_(air)
+        self.grid.commit(air)
 
 
 class RigidAero(SharedRigidAero):

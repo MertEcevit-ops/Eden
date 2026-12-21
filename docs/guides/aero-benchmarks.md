@@ -278,3 +278,57 @@ One FP64 Babel run per configuration, with the single-level grid and the referen
 The airplane reached 52.5° peak pitch against STRING’s 53°. Triangle sampling reduced the absolute glide-ratio error by 93% relative to the vertex control.
 
 Triangle sampling cut the square release error by 76%. Both cards were transient at 0.5 s and fluttered by 0.8 s with triangle sampling. The square still did not tumble. The wide card’s initial acceleration improved slightly while its pitch moved farther from the reference. Both landing runs used the same 20 mm spacing. Triangle sampling gave 0.113 mm minimum clearance but landed 61 ms early. Eden detects the first force and STRING reports the first contact pair.
+
+## Persistent flow maps
+
+Run the four cases with the same triangle constraints and grid spacings
+as the particle comparison. This option is independent of the moving outer patch.
+
+```bash
+uv run python examples/recipes/physics/aero_benchmarks.py --case all --transport flowmap --sampling centroid --video
+```
+
+### Material history
+
+`AeroOptions(transport="flowmap")` tracks the forward displacement of
+each staggered seed and its carried momentum. A midpoint trace uses the
+current velocity at the particle location. The difference between the
+accepted grid velocity and the previous deposit contains the pressure,
+viscous, actuator and shell corrections. Sampling that difference at
+the particle updates its reference momentum. The solver averages the
+mapped deposit and a fresh particle deposit to limit distortion and
+fill gaps. The map restarts after `map_steps` CFL substeps (default 3,
+range 2–4). This bounds displacements within the interpolation halo.
+
+The predicted maps remain separate from accepted history until the
+coupling solve succeeds. Direct users of `MACGrid` should call
+`grid.commit(grid.advance(dt))` to advance both velocity and history.
+Mochi checkpoints include displacement, reference momentum, the last
+deposit and the clock for each environment. A moving window shifts
+the histories with their reference lattice and clears newly exposed cells.
+
+### Flow-map accuracy
+
+On Babel, the same translating vortex with three-step maps gave 1.006%
+relative velocity error and 100.009% energy retention after 32 steps.
+At 512 steps it retained 99.74% of the energy but had 14.33% velocity
+error, above the remeshed particles' 4.43%. Energy alone misses this
+drift. In a local CUDA sensitivity check, rebasing every two steps
+reduced the 512-step error to 7.46%. Four steps gave 14.03% error and
+103.04% energy retention. The coupled comparisons keep the default
+three-step window throughout.
+
+### Coupled results on Babel
+
+Each configuration uses triangle sampling and FP64 with the original
+interface and strong coupling tolerances.
+
+| Metric | #109 particles | Uniform flow maps | STRING |
+| --- | ---: | ---: | ---: |
+| Airplane glide ratio | 0.862 | 0.870 | 0.809 |
+| Airplane peak pitch | 52.5° | 52.3° | 53° |
+| Square release ratio | 0.8792 | 0.8792 | 0.8827 |
+| Square pitch at 0.5 s | −19.9° | −21.1° | +276° |
+| Wide release ratio | 0.8671 | 0.8671 | 0.8388 |
+| Wide pitch at 0.5 s | −10.3° | −10.3° | +17.4° |
+| Landing time | 0.5025 s | 0.5075 s | 0.56372 s |
