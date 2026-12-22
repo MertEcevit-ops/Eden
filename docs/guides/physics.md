@@ -395,14 +395,21 @@ and negative thresholds delay activation by the specified depth in the rest shap
 
 ### Solver options
 
-`MochiOptions` carries the Newton loop (`n_newton_iterations`, default 4; `newton_abs_tol`, `newton_rel_tol`), the
-line search, the linear solver (`linear_solver`: `"auto"`, `"ldlt"` or `"pcg"`), the time integrator
+`MochiOptions` carries the Newton loop (`n_newton_iterations`, default 4; `newton_abs_tol`, `newton_rel_tol` — set `0` to
+disable the relative check), the line search (`linesearch_type`: `"residual_norm"`, `"armijo"`, `"wolfe_weak"`,
+`"wolfe_strong"`, or `"none"`; `linesearch_wolfe1`, `linesearch_wolfe2`, `n_linesearch_iterations`), the linear solver
+(`linear_solver`: `"auto"`, `"ldlt"` or `"pcg"`; `pcg_stopping_norm`: `"preconditioned_residual"` or
+`"residual_per_actor_weighted"`), the time integrator
 (`integrator`: `"backward_euler"` or `"bdf2"`), friction regularization, contact quadrature
 (`boundary_element_type`), soft joint limits (`joint_limit_stiffness`, default `1e4`), body sleeping
 (`use_sleeping`), divergence handling (`explosion_control`, default `True`) and the step kernel (`step_kernel`). The
 [API reference](../api/options/envs.md) documents every field. With `explosion_control`, a substep whose residual
 blows up is flagged: the env is put back to its previous pose with zero velocity and the error reaches Eden's
 solver-error handling below.
+
+With `pcg_stopping_norm="residual_per_actor_weighted"`, the absolute PCG test bounds each actor's weighted
+residual by `pcg_abs_tol` before normalization. The solver divides the tolerance by the largest actor scale
+when testing the normalized norm. The relative stopping criterion can end the solve independently.
 
 The scripts in `examples/recipes/mochi/` cover each body type, articulated grasps, cloth and rods; the
 [Mochi tasks](../tasks/mochi.md) are trainable examples.
