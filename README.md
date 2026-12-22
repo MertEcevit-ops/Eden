@@ -1,3 +1,7 @@
+> **Fork note:** this branch (`rocm-rx9070xt-g1`) adds [`rocm_g1/`](rocm_g1/README.md): running Eden on an
+> AMD RX 9070 XT with ROCm 7.2 and training the Unitree G1 humanoid to walk on flat ground and rough terrain.
+> The rest of the repository is upstream [embodied-ai-nexus/Eden](https://github.com/embodied-ai-nexus/Eden), unchanged.
+
 <div align="center">
 
 <picture>
