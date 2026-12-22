@@ -100,6 +100,7 @@ def collision_response(
     c_visc,
     c_ndamp,
     max_align,
+    align_smooth,
     dt_stage,
     eps,
     mochi_config: qd.template(),
@@ -114,23 +115,28 @@ def collision_response(
     force, which is what keeps it negative semi-definite without projection.
     """
     # Contacts whose distance gradient and colliding normal point the same way would pull the bodies together (a
-    # sample embedded past the far side of a thin collider), so they are disabled and dissipation fades out first.
+    # sample embedded past the far side of a thin collider), so they are disabled over a smoothstep band centered at
+    # max_align of width align_smooth * (max_align + 1) (abrupt when align_smooth == 0 or max_align == -1), and
+    # dissipation fades linearly to zero at the top of that band.
     align = grad.dot(n_colliding)
     mask = gs.qd_float(1.0) if align <= max_align else gs.qd_float(0.0)
+    cutoff = max_align
+    if align_smooth > 0.0 and max_align > -1.0:
+        width = align_smooth * (max_align + 1.0)
+        x = qd.min(qd.max((max_align - align) / width + 0.5, 0.0), 1.0)
+        mask = x * x * (3.0 - 2.0 * x)
+        cutoff = max_align + 0.5 * width
     fade = gs.qd_float(1.0)
     if qd.static(mochi_config.fade_friction):  # noqa: SIM102
         if max_align > -1.0:
-            fade = (max_align - align) / (max_align + 1.0)
+            fade = qd.max(gs.qd_float(0.0), (cutoff - align) / (cutoff + 1.0))
 
     penalty, dpenalty, ddpenalty = polyrelu(-d, h, h - thr)
-    penalty *= mask
-    dpenalty *= mask
-    ddpenalty *= mask
-
-    energy = 0.5 * k * penalty * penalty
-    force_norm = k * penalty * dpenalty
+    k_eff = k * mask
+    energy = 0.5 * k_eff * penalty * penalty
+    force_norm = k_eff * penalty * dpenalty
     force = force_norm * grad
-    dforce_norm = -k * (dpenalty * dpenalty + penalty * ddpenalty)
+    dforce_norm = -k_eff * (dpenalty * dpenalty + penalty * ddpenalty)
     dforce = dforce_norm * grad.outer_product(grad)
 
     # Normal force driving friction and damping: the elastic force at the current iterate, or the one recovered at
@@ -140,12 +146,24 @@ def collision_response(
         f_n = fade * penalty_force_norm(d_stage_start, mask, k, thr, h)
 
     has_dissipation = mu > 0.0 or c_visc > 0.0 or c_ndamp > 0.0
+    normal = qd.Vector.zero(gs.qd_float, 3)
     if has_dissipation and f_n > 0.0:
-        normal = -n_colliding
-        if qd.static(mochi_config.friction_with_collider_normal):
-            grad_norm = grad.norm()
-            if grad_norm > 100.0 * eps:
-                normal = grad / grad_norm
+        # A collapsed sample or a flat distance field can leave the preferred normal undefined.
+        primary, fallback = grad, -n_colliding
+        if qd.static(not mochi_config.friction_with_collider_normal):
+            primary, fallback = -n_colliding, grad
+        norm_thresh = 100.0 * eps
+        length = primary.norm()
+        if length < norm_thresh:
+            primary = fallback
+            length = primary.norm()
+        if length >= norm_thresh:
+            normal = primary / length
+        else:
+            # Without a contact plane even pure normal motion would count as slip.
+            f_n = gs.qd_float(0.0)
+
+    if has_dissipation and f_n > 0.0:
         p_rel_n_scalar = p_rel.dot(normal)
         p_rel_n = p_rel_n_scalar * normal
         p_rel_t = p_rel - p_rel_n

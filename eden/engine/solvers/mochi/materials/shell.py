@@ -73,6 +73,13 @@ class Shell(Base["MochiSoftEntity"]):
     bending_beta: PositiveFloat | None = None
     mass_damping: NonNegativeFloat = 0.0
     stiffness_damping: NonNegativeFloat = 0.0
+    membrane_collapse_barrier_scale: NonNegativeFloat = 1e-3
+    """Dimensionless scale of the membrane collapse barrier `k * max(tr(C^-1) - 2, 0)^3` with stiffness
+    `k = 2 * membrane_collapse_barrier_scale * membrane_mu`, guarding against element collapse under strong
+    in-plane compression. Set to 0 to disable. Default is 1e-3."""
+    membrane_strain_stiffening_scale: NonNegativeFloat = 0.0
+    """Dimensionless scale of the tension-only membrane strain stiffening `k * sum_i max(eps_i, 0)^3` with stiffness
+    `k = membrane_strain_stiffening_scale * membrane_mu`. Set to 0 to disable. Default is 0."""
     collider_type: ShellColliderType = "auto"
     collider_radius: PositiveFloat = 1e-2
     self_contact: StrictBool = False

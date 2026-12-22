@@ -66,5 +66,9 @@ class Base[EntityT: "Entity"](Material[EntityT]):
     viscous_friction: NonNegativeFloat = 0.0
     normal_viscous_damping: NonNegativeFloat = 0.0
     max_alignment_normals: Annotated[ValidFloat, Field(ge=-1.0, le=1.0)] = 0.0
+    alignment_smoothing_fraction: Annotated[ValidFloat, Field(ge=0.0, le=1.0)] = 0.1
+    """Fraction in [0, 1] of the alignment range [-1, `max_alignment_normals`] over which the contact penalty fades
+    smoothly from 1 to 0 around `max_alignment_normals` (centered there, weight 1/2 at `max_alignment_normals`).
+    Set to 0 for an abrupt cutoff. Default is 0.1."""
     has_gravity: StrictBool = True
     contact_layer: str = "default"

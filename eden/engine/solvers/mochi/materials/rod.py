@@ -74,6 +74,10 @@ class Rod(Base["MochiSoftEntity"]):
     linear_rotational_inertia: NonNegativeFloat | None = None
     mass_damping: NonNegativeFloat = 0.0
     stiffness_damping: NonNegativeFloat = 0.0
+    axial_collapse_barrier_scale: NonNegativeFloat = 1e-3
+    """Dimensionless scale of the axial collapse barrier `k * max(lambda^-2 - 1, 0)^3` with stiffness
+    `k = axial_collapse_barrier_scale * axial_stiffness`, guarding against segment collapse under compression.
+    Set to 0 to disable. Default is 1e-3."""
     collider_type: RodColliderType = "auto"
     self_contact: StrictBool = False
     self_contact_exclusion_ratio: Annotated[ValidFloat, Field(gt=1.0)] = 1.5
